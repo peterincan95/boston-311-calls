@@ -132,9 +132,17 @@ const MAX_OPACITY_SCALE = 8;
 
 /** How much an opacity slider's setting scales brightness. */
 export const opacityScale = (opacity: number) => MAX_OPACITY_SCALE ** ((opacity - 50) / 50);
-// The map's default brightness, a step down from the scatterplot's. NYC's default was
-// 8^-0.4; Boston's is what 30% on that slider gave.
-const MAP_DEFAULT_OPACITY_SCALE = MAX_OPACITY_SCALE ** -0.8;
+// The map's default brightness, a step down from the scatterplot's: what 30% on its
+// slider used to give.
+const MAP_DEFAULT_OPACITY_SCALE = MAX_OPACITY_SCALE ** -0.4;
+// The map's points start brighter than the chart's, so a day or a week of calls still
+// shows, and fall off sooner, so crowded views stay as dim as the chart's settings with
+// a further step down of the opacity slider (8^-0.4) would make them.
+const MAP_POINT_WEIGHT = 1.15;
+const MAP_FULL_WEIGHT_COVERAGE =
+  FULL_WEIGHT_COVERAGE *
+  (POINT_WEIGHT / MAP_POINT_WEIGHT) ** (1 / WEIGHT_FALLOFF) *
+  MAX_OPACITY_SCALE ** (-0.4 / WEIGHT_FALLOFF);
 
 /** How points are drawn, from the visualization options. */
 export interface PointStyle {
@@ -741,8 +749,11 @@ export class CallRenderer {
       const filled = fill[0] * fill[1];
       const toFullSize = Math.min(1, Math.log2(zoom) / Math.log2(MAP_FULL_SIZE_ZOOM));
       const shrink = MAP_HOME_SHRINK_PIXELS * (1 - toFullSize);
+      // The map shows only the date range, so its brightness follows the range's count.
       const weight = this.startPanel(
-        selection,
+        selection.cityRangeCount,
+        MAP_POINT_WEIGHT,
+        MAP_FULL_WEIGHT_COVERAGE,
         map,
         filled,
         zoom,
@@ -765,8 +776,11 @@ export class CallRenderer {
       gl.clear(gl.COLOR_BUFFER_BIT);
     } else if (drawScatter) {
       const { zoom, x, y } = this.scatterCamera;
+      // The chart shows every date, so its brightness holds steady while the range is dragged.
       const weight = this.startPanel(
-        selection,
+        selection.cityCount,
+        POINT_WEIGHT,
+        FULL_WEIGHT_COVERAGE,
         scatter,
         SCATTER_FILL_X,
         zoom,
@@ -789,7 +803,9 @@ export class CallRenderer {
 
   /** Clears a panel and sizes its points for the zoom. Returns the points' brightness. */
   private startPanel(
-    selection: Selection,
+    count: number,
+    maxWeight: number,
+    fullCoverage: number,
     rect: Rect,
     filled: number,
     zoom: number,
@@ -800,9 +816,9 @@ export class CallRenderer {
     const { gl } = this;
     const growth = Math.min(zoom ** (Math.log(MAX_ZOOM_GROWTH) / Math.log(maxZoom)), MAX_ZOOM_GROWTH);
     const pointSize = this.devicePointSize(growth, shrinkPixels);
-    const baseWeight = this.pointWeight(selection, pointSize, rect, filled * zoom ** 2);
+    const baseWeight = this.pointWeight(count, maxWeight, fullCoverage, pointSize, rect, filled * zoom ** 2);
     // Crowded views get less of the boost, so dense blocks don't merge into a haze.
-    const roominess = Math.sqrt(baseWeight / POINT_WEIGHT);
+    const roominess = Math.sqrt(baseWeight / maxWeight);
 
     this.setPanel(rect);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -825,11 +841,18 @@ export class CallRenderer {
     gl.scissor(x, y, width, height);
   }
 
-  /** Uses calls across every date, so brightness holds steady while the range is dragged. */
-  private pointWeight(selection: Selection, pointSize: number, rect: Rect, filled: number) {
+  /** Brightness of one of `count` points, up to `maxWeight`, falling once they'd cover the plot `fullCoverage` times over. */
+  private pointWeight(
+    count: number,
+    maxWeight: number,
+    fullCoverage: number,
+    pointSize: number,
+    rect: Rect,
+    filled: number,
+  ) {
     const plotPixels = rect.width * rect.height * this.pixelRatio ** 2 * filled;
-    const coverage = (selection.cityCount * pointSize ** 2) / plotPixels;
-    return POINT_WEIGHT * Math.min(1, (FULL_WEIGHT_COVERAGE / coverage) ** WEIGHT_FALLOFF);
+    const coverage = (count * pointSize ** 2) / plotPixels;
+    return maxWeight * Math.min(1, (fullCoverage / coverage) ** WEIGHT_FALLOFF);
   }
 
   private setProjection(
