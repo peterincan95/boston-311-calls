@@ -1,0 +1,11 @@
+# Source data is too large for GitHub. See the README to rebuild it.
+/data/
+# The ArcGIS Pro project is local only.
+/gis/
+*.csv.tmp
+
+node_modules/
+dist/
+*.log
+.DS_Store
+__pycache__/
