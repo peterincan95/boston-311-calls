@@ -145,6 +145,8 @@ export interface Selection extends TagFilter {
   totalCount: number;
   /** Like `totalCount`, ignoring the box. Sets brightness, so a box doesn't change it. */
   cityCount: number;
+  /** Like `cityCount`, inside the time range. Sets the map's brightness, which shows only the range. */
+  cityRangeCount: number;
 }
 
 function firstAtOrAfter(words: Uint32Array, start: number, end: number, t: number): number {
@@ -335,6 +337,7 @@ export function selectCalls(
     insideCount: 0,
     totalCount: 0,
     cityCount: cityDailyCounts.reduce((sum, count) => sum + count, 0),
+    cityRangeCount: countInRange(cityDailyCounts, from, to),
   };
   const tFrom = meta.days[from]!;
   const tTo = meta.days[to]!;
